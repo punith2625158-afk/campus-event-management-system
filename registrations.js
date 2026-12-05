@@ -19,4 +19,9 @@ router.patch('/:id',auth,async(req,res,next)=>{
   if(!id(req.params.id)||!statuses.has(req.body?.status))return res.status(400).json({msg:'Invalid ID or decision'});
   try{res.json(await service.decide(req.params.id,req.body.status,req.user.registerId));}catch(e){next(e);}
 });
+router.post('/:id/check-in',auth,async(req,res,next)=>{
+  if(req.user.role!=='admin')return res.status(403).json({msg:'Admins only'});
+  if(!id(req.params.id))return res.status(400).json({msg:'Invalid registration ID'});
+  try{res.json(await service.checkIn(req.params.id,req.user.registerId));}catch(e){next(e);}
+});
 module.exports=router;

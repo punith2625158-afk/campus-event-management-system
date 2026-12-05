@@ -18,6 +18,14 @@ test('concurrent approvals never exceed capacity; history and deletion protected
     const winner=await Registration.findOne({eventId:event._id,status:'Approved'});
     assert.equal(winner.decidedBy,'ADMIN');assert.ok(winner.decidedAt);
     await assert.rejects(service.decide(winner._id,'Rejected','ADMIN'),{status:409});
+    const loser=await Registration.findOne({eventId:event._id,status:'Pending'});
+    await assert.rejects(service.checkIn(loser._id,'ADMIN'),{status:409});
+    const checkins=await Promise.all([service.checkIn(winner._id,'ADMIN-A'),service.checkIn(winner._id,'ADMIN-B')]);
+    assert.equal(checkins.filter(r=>r.changed).length,1);
+    assert.equal(checkins[0].registration.attendedBy,checkins[1].registration.attendedBy);
+    const replay=await service.checkIn(winner._id,'ADMIN-C');
+    assert.equal(replay.changed,false);
+    assert.equal(+replay.registration.attendedAt,+checkins[0].registration.attendedAt);
     await assert.rejects(service.removeEvent(event._id),{status:409});
     await assert.rejects(service.apply({registerId:'student1',name:'One'},event._id),e=>e.code===11000);
   }finally{await mongoose.connection.dropDatabase();await mongoose.disconnect();}

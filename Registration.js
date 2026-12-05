@@ -7,6 +7,8 @@ const RegistrationSchema = new mongoose.Schema({
   eventTitle: { type: String, required: true },
   decidedBy: { type: String },
   decidedAt: { type: Date },
+  attendedAt: { type: Date },
+  attendedBy: { type: String },
   status:     { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending' }
 }, { timestamps: true });
 

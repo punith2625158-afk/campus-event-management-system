@@ -43,4 +43,18 @@ async function removeEvent(id){
     await Event.deleteOne({_id:id},{session});
   });
 }
-module.exports={apply,decide,removeEvent,DomainError};
+// Atomic first-write-wins check-in; retries cannot replace the original audit metadata.
+async function checkIn(id,actor){
+  if(typeof actor!=='string'||!actor.trim())throw new DomainError(400,'Invalid actor');
+  const updated=await Registration.findOneAndUpdate(
+    {_id:id,status:'Approved',attendedAt:null},
+    {$set:{attendedAt:new Date(),attendedBy:actor}},
+    {new:true,runValidators:true});
+  if(updated)return {registration:updated,changed:true};
+  const current=await Registration.findById(id);
+  if(!current)throw new DomainError(404,'Registration not found');
+  if(current.status!=='Approved')throw new DomainError(409,'Only approved registrations can check in');
+  if(!current.attendedAt)throw new DomainError(409,'Check-in conflict; retry');
+  return {registration:current,changed:false};
+}
+module.exports={apply,decide,removeEvent,checkIn,DomainError};

@@ -14,6 +14,12 @@ A full-stack student event portal with role-aware authentication, registration w
 | Apply and track decisions | View registration history | Decision actor and timestamp |
 | In-memory browser token | Capacity conflicts surfaced in UI | Bounded authentication throttling |
 
+## Attendance and audit trail (v1.3)
+
+Administrators can check in an approved registration directly from the registration table. An atomic conditional update records the first check-in timestamp and administrator; repeated or simultaneous requests preserve the original audit record. Pending and rejected registrations cannot check in. The student sees attendance confirmation, and the admin dashboard counts checked-in registrations. This is manual staff-recorded attendance, not proof of physical presence or QR validation.
+
+The MongoDB integration test now covers concurrent duplicate check-ins, rejection of unapproved check-ins and preservation of audit metadata.
+
 ## Architecture
 
 ~~~mermaid
@@ -69,6 +75,7 @@ Open http://localhost:5173. Create a student account through the login page or s
 | GET | /api/registrations/my | Signed in |
 | GET | /api/registrations/all | Admin |
 | PATCH | /api/registrations/:id | Admin |
+| POST | /api/registrations/:id/check-in | Admin; approved only, idempotent |
 
 A full event or repeated decision returns HTTP 409; invalid input returns 400. Clients send a Bearer token for protected routes.
 

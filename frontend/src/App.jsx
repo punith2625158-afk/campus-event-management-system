@@ -201,7 +201,7 @@ function StudentDashboard({ user, onLogout }) {
                       Applied on {new Date(r.createdAt).toLocaleDateString()}
                     </p>
                   </div>
-                  <Badge label={r.status} type="status" />
+                  <div><Badge label={r.status} type="status" />{r.attendedAt && <p>Attendance recorded</p>}</div>
                 </div>
               </div>
             ))}
@@ -251,6 +251,10 @@ function AdminDashboard({ user, onLogout }) {
     try { await axios.delete(`${API}/events/${id}`, authH()); setToast("Event deleted"); await fetchEvents(); } catch(e) { setToast(e.response?.data?.msg || "Deletion failed"); }
   };
 
+  const checkIn = async (id) => {
+    try { const res=await axios.post(`${API}/registrations/${id}/check-in`,{},authH()); setToast(res.data.changed ? "Attendance recorded" : "Already checked in"); await fetchAll(); }
+    catch(e){setToast(e.response?.data?.msg || "Check-in failed");}
+  };
   const pending  = regs.filter(r => r.status === "Pending").length;
   const approved = regs.filter(r => r.status === "Approved").length;
 
@@ -267,11 +271,12 @@ function AdminDashboard({ user, onLogout }) {
 
       <div style={{ maxWidth: 960, margin: "0 auto", padding: "28px 20px" }}>
         {/* Stats */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14, marginBottom: 28 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 14, marginBottom: 28 }}>
           {[
             { label: "Total Registrations", val: regs.length },
             { label: "Pending",             val: pending    },
             { label: "Approved",            val: approved   },
+            { label: "Checked in", val: regs.filter(r => r.status === "Approved" && r.attendedAt).length },
           ].map(s => (
             <div key={s.label} style={{ background: "#fff", borderRadius: 12,
               padding: "18px 20px", border: "1px solid #e5e5e3" }}>
@@ -319,7 +324,8 @@ function AdminDashboard({ user, onLogout }) {
                             style={{ ...smallBtn, background: "#FCEBEB", color: "#A32D2D" }}>✗ Reject</button>
                         </div>
                       )}
-                      {r.status !== "Pending" && <span style={{ color: "#bbb", fontSize: 12 }}>Done</span>}
+                      {r.status === "Approved" && (r.attendedAt ? <span title={r.attendedBy}>Checked in · {new Date(r.attendedAt).toLocaleString()}</span> : <button onClick={() => checkIn(r._id)} style={{...smallBtn,background:"#EAF3DE",color:"#3B6D11"}}>Check in</button>)}
+                      {r.status === "Rejected" && <span style={{ color: "#bbb", fontSize: 12 }}>Done</span>}
                     </td>
                   </tr>
                 ))}
