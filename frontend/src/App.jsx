@@ -4,7 +4,8 @@ import axios from "axios";
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
 /* ── helpers ── */
-const token = () => localStorage.getItem("token");
+let sessionToken = null;
+const token = () => sessionToken;
 const authH = () => ({ headers: { Authorization: `Bearer ${token()}` } });
 
 const CAT_COLOR = {
@@ -46,15 +47,21 @@ function LoginPage({ onLogin }) {
   const [id, setId]   = useState("");
   const [pw, setPw]   = useState("");
   const [err, setErr] = useState("");
+  const [register, setRegister] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const submit = async () => {
+    if (busy) return;
+    setBusy(true); setErr("");
     try {
+      if (register) await axios.post(`${API}/auth/register`, { registerId: id, name, password: pw });
       const res = await axios.post(`${API}/auth/login`, { registerId: id, password: pw });
-      localStorage.setItem("token", res.data.token);
+      sessionToken = res.data.token;
       onLogin({ role: res.data.role, name: res.data.name, registerId: res.data.registerId });
     } catch (e) {
-      setErr(e.response?.data?.msg || "Login failed");
-    }
+      setErr(e.response?.data?.msg || "Request failed");
+    } finally { setBusy(false); }
   };
 
   return (
@@ -63,7 +70,7 @@ function LoginPage({ onLogin }) {
       <div style={{ background: "#fff", borderRadius: 16, padding: "40px 36px",
         width: 360, border: "1px solid #e5e5e3", boxShadow: "0 2px 20px rgba(0,0,0,0.07)" }}>
         <h2 style={{ fontSize: 22, fontWeight: 700, marginBottom: 6 }}>Campus Events</h2>
-        <p style={{ fontSize: 14, color: "#888", marginBottom: 28 }}>Sign in to continue</p>
+        <p style={{ fontSize: 14, color: "#888", marginBottom: 28 }}>{register ? "Create your student account" : "Sign in to continue"}</p>
 
         {err && <p style={{ color: "#A32D2D", fontSize: 13, marginBottom: 12,
           background: "#FCEBEB", padding: "8px 12px", borderRadius: 8 }}>{err}</p>}
@@ -72,11 +79,13 @@ function LoginPage({ onLogin }) {
         <input style={inp} value={id} onChange={e => setId(e.target.value)}
           placeholder="Student or admin ID" />
 
+        {register && <><label style={lbl} htmlFor="student-name">Name</label><input id="student-name" style={inp} value={name} onChange={e => setName(e.target.value)} /></>}
         <label style={lbl}>Password</label>
         <input style={inp} type="password" value={pw} onChange={e => setPw(e.target.value)}
           placeholder="Password" onKeyDown={e => e.key === "Enter" && submit()} />
 
-        <button onClick={submit} style={primaryBtn}>Login →</button>
+        <button disabled={busy} onClick={submit} style={primaryBtn}>{busy ? "Please wait" : register ? "Create account" : "Login"}</button>
+        <button style={{...outlineBtn,marginTop:12,width:"100%"}} onClick={() => {setRegister(!register);setErr("");}}>{register ? "Back to login" : "Register as a student"}</button>
 
         
       </div>
@@ -161,7 +170,7 @@ function StudentDashboard({ user, onLogout }) {
                         <Badge label={ev.category} />
                         <span style={metaTag}>📅 {ev.date}</span>
                         <span style={metaTag}>📍 {ev.venue}</span>
-                        <span style={metaTag}>🪑 {ev.seats} seats</span>
+                        <span style={metaTag}>🪑 {ev.remainingSeats ?? ev.seats} of {ev.seats} seats left</span>
                       </div>
                     </div>
                     {registeredIds.has(ev._id) ? (
@@ -224,9 +233,7 @@ function AdminDashboard({ user, onLogout }) {
   };
 
   const updateStatus = async (id, status) => {
-    await axios.patch(`${API}/registrations/${id}`, { status }, authH());
-    setToast(`Marked as ${status}`);
-    fetchAll();
+    try { await axios.patch(`${API}/registrations/${id}`, { status }, authH()); setToast(`Marked as ${status}`); await Promise.all([fetchAll(),fetchEvents()]); } catch(e) { setToast(e.response?.data?.msg || "Decision failed"); }
   };
 
   const createEvent = async () => {
@@ -241,9 +248,7 @@ function AdminDashboard({ user, onLogout }) {
   };
 
   const deleteEvent = async (id) => {
-    await axios.delete(`${API}/events/${id}`, authH());
-    setToast("Event deleted");
-    fetchEvents();
+    try { await axios.delete(`${API}/events/${id}`, authH()); setToast("Event deleted"); await fetchEvents(); } catch(e) { setToast(e.response?.data?.msg || "Deletion failed"); }
   };
 
   const pending  = regs.filter(r => r.status === "Pending").length;
@@ -411,7 +416,7 @@ export default function App() {
 
   const handleLogin = (userData) => setUser(userData);
   const handleLogout = () => {
-    localStorage.removeItem("token");
+    sessionToken = null;
     setUser(null);
   };
 

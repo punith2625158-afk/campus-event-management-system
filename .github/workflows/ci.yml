@@ -12,7 +12,22 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Start MongoDB replica set
+        run: |
+          docker run -d --name campus-mongo -p 27017:27017 mongo:8 --replSet rs0 --bind_ip_all
+          for i in $(seq 1 45); do
+            if docker exec campus-mongo mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -q 1; then break; fi
+            sleep 2
+          done
+          docker exec campus-mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
+          for i in $(seq 1 45); do
+            if docker exec campus-mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then exit 0; fi
+            sleep 2
+          done
+          exit 1
       - run: npm test
+        env:
+          TEST_MONGO_URI: mongodb://localhost:27017/?replicaSet=rs0
       - run: node --check server.js
   frontend:
     runs-on: ubuntu-latest
