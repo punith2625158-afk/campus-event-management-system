@@ -1,58 +1,31 @@
-const express      = require('express');
-const router       = express.Router();
-const Registration = require('../models/Registration');
-const auth         = require('../middleware/auth');
-
-router.post('/', auth, async (req, res) => {
-  try {
-    const { eventId, eventTitle } = req.body;
-    const duplicate = await Registration.findOne({ userId: req.user.registerId, eventId });
-    if (duplicate) return res.status(400).json({ msg: 'Already registered for this event' });
-    const reg = new Registration({
-      userId: req.user.registerId,
-      userName: req.user.name,
-      eventId,
-      eventTitle,
-      status: 'Pending'
-    });
-    await reg.save();
-    res.json(reg);
-  } catch (err) {
-    res.status(500).json({ msg: err.message });
-  }
+const router=require('express').Router();
+const Registration=require('./Registration');
+const Event=require('./Event');
+const auth=require('./middleware/auth');
+const {id,statuses}=require('./validation');
+router.post('/',auth,async(req,res,next)=>{
+  if(req.user.role!=='student')return res.status(403).json({msg:'Students only'});
+  const eventId=req.body?.eventId;
+  if(!id(eventId))return res.status(400).json({msg:'Invalid event ID'});
+  try{
+    const event=await Event.findById(eventId);
+    if(!event)return res.status(404).json({msg:'Event not found'});
+    const registration=await Registration.create({userId:req.user.registerId,userName:req.user.name,eventId:event._id,eventTitle:event.title,status:'Pending'});
+    res.status(201).json(registration);
+  }catch(e){if(e.code===11000)return res.status(409).json({msg:'Already registered for this event'});next(e);}
 });
-
-router.get('/my', auth, async (req, res) => {
-  try {
-    const regs = await Registration.find({ userId: req.user.registerId });
-    res.json(regs);
-  } catch (err) {
-    res.status(500).json({ msg: err.message });
-  }
+router.get('/my',auth,async(req,res,next)=>{try{res.json(await Registration.find({userId:req.user.registerId}).sort({createdAt:-1}));}catch(e){next(e);}});
+router.get('/all',auth,async(req,res,next)=>{
+  if(req.user.role!=='admin')return res.status(403).json({msg:'Admins only'});
+  try{res.json(await Registration.find().sort({createdAt:-1}));}catch(e){next(e);}
 });
-
-router.get('/all', auth, async (req, res) => {
-  try {
-    if (req.user.role !== 'admin') return res.status(403).json({ msg: 'Admins only' });
-    const regs = await Registration.find().sort({ createdAt: -1 });
-    res.json(regs);
-  } catch (err) {
-    res.status(500).json({ msg: err.message });
-  }
+router.patch('/:id',auth,async(req,res,next)=>{
+  if(req.user.role!=='admin')return res.status(403).json({msg:'Admins only'});
+  if(!id(req.params.id)||!statuses.has(req.body?.status))return res.status(400).json({msg:'Invalid ID or decision'});
+  try{
+    const registration=await Registration.findOneAndUpdate({_id:req.params.id,status:'Pending'},{$set:{status:req.body.status}},{new:true,runValidators:true});
+    if(!registration)return res.status(409).json({msg:'No pending registration with this ID'});
+    res.json(registration);
+  }catch(e){next(e);}
 });
-
-router.patch('/:id', auth, async (req, res) => {
-  try {
-    if (req.user.role !== 'admin') return res.status(403).json({ msg: 'Admins only' });
-    const reg = await Registration.findByIdAndUpdate(
-      req.params.id,
-      { status: req.body.status },
-      { new: true }
-    );
-    res.json(reg);
-  } catch (err) {
-    res.status(500).json({ msg: err.message });
-  }
-});
-
-module.exports = router;
+module.exports=router;

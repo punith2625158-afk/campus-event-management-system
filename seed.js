@@ -1,29 +1,16 @@
-const mongoose = require('mongoose');
-const bcrypt   = require('bcryptjs');
-require('dotenv').config();
-
-const User  = require('./models/User');
-const Event = require('./models/Event');
-
-mongoose.connect(process.env.MONGO_URI).then(async () => {
-  await User.deleteMany({});
-  await Event.deleteMany({});
-
-  const adminPass   = await bcrypt.hash('admin123', 10);
-  const studentPass = await bcrypt.hash('student123', 10);
-
-  await User.insertMany([
-    { registerId: 'ADMIN001', name: 'Admin', password: adminPass, role: 'admin' },
-    { registerId: '24MID0072', name: 'Purushothaman', password: studentPass, role: 'student' },
-  ]);
-
-  await Event.insertMany([
-    { title: 'Hackathon 2025',        category: 'Technical', date: '2025-04-10', venue: 'Tech Block A',    seats: 100, description: '24-hour coding challenge.' },
-    { title: 'Cultural Fest',         category: 'Cultural',  date: '2025-04-18', venue: 'Main Auditorium', seats: 300, description: 'Annual cultural fest.' },
-    { title: 'AI Workshop',           category: 'Workshop',  date: '2025-04-22', venue: 'Seminar Hall 2',  seats: 60,  description: 'Hands-on ML/AI session.' },
-    { title: 'Sports Meet',           category: 'Sports',    date: '2025-04-28', venue: 'Ground Arena',    seats: 200, description: 'Inter-dept sports.' },
-  ]);
-
-  console.log('✅ Seeded successfully!');
-  process.exit();
-});
+const mongoose=require('mongoose');
+const bcrypt=require('bcryptjs');
+require('dotenv').config({quiet:true});
+const User=require('./User');
+const {registerId,password}=require('./validation');
+async function main(){
+  const uid=process.env.ADMIN_ID||'ADMIN001',pw=process.env.ADMIN_PASSWORD;
+  if(!process.env.MONGO_URI||!registerId(uid)||!password(pw))throw new Error('Set MONGO_URI, ADMIN_ID and a strong ADMIN_PASSWORD (10+ chars, <=72 bytes)');
+  await mongoose.connect(process.env.MONGO_URI);await User.init();
+  // Never erase data or silently elevate an existing student.
+  const existing=await User.findOne({registerId:uid});
+  if(existing){if(existing.role!=='admin')throw new Error('ID already belongs to a student');console.log('Admin already exists; unchanged');return;}
+  await User.create({registerId:uid,name:'Administrator',password:await bcrypt.hash(pw,12),role:'admin'});
+  console.log('Admin created');
+}
+main().catch(e=>{console.error('Seed failed:',e.message);process.exitCode=1;}).finally(()=>mongoose.disconnect());

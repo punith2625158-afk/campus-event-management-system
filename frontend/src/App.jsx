@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import axios from "axios";
 
-const API = "http://localhost:5000/api";
+const API = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
 /* ── helpers ── */
 const token = () => localStorage.getItem("token");
@@ -70,7 +70,7 @@ function LoginPage({ onLogin }) {
 
         <label style={lbl}>Register No / Admin ID</label>
         <input style={inp} value={id} onChange={e => setId(e.target.value)}
-          placeholder="e.g. 24MID0072 or ADMIN001" />
+          placeholder="Student or admin ID" />
 
         <label style={lbl}>Password</label>
         <input style={inp} type="password" value={pw} onChange={e => setPw(e.target.value)}
@@ -78,9 +78,7 @@ function LoginPage({ onLogin }) {
 
         <button onClick={submit} style={primaryBtn}>Login →</button>
 
-        <p style={{ fontSize: 12, color: "#aaa", marginTop: 16, textAlign: "center" }}>
-          Student: 24MID0072 / student123 &nbsp;|&nbsp; Admin: ADMIN001 / admin123
-        </p>
+        
       </div>
     </div>
   );

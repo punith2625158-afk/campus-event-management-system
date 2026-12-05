@@ -8,4 +8,5 @@ const RegistrationSchema = new mongoose.Schema({
   status:     { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending' }
 }, { timestamps: true });
 
+RegistrationSchema.index({ userId: 1, eventId: 1 }, { unique: true });
 module.exports = mongoose.model('Registration', RegistrationSchema);

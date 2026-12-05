@@ -5,7 +5,7 @@ const EventSchema = new mongoose.Schema({
   category:    { type: String, required: true },
   date:        { type: String, required: true },
   venue:       { type: String, required: true },
-  seats:       { type: Number, required: true },
+  seats:       { type: Number, required: true, min: 1, max: 100000, validate: Number.isInteger },
   description: { type: String }
 }, { timestamps: true });
 
