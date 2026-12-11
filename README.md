@@ -5,6 +5,10 @@
 
 A full-stack student event portal with role-aware authentication, registration workflows, capacity-safe approvals and audit metadata. The interesting engineering problem is not just displaying events: concurrent administrators must never approve more students than available seats.
 
+## Design prototype
+
+[Between Bells](design/between-bells/) is a standalone campus wayfinding case study with a downloadable offline prototype. It does not modify the event portal.
+
 ## Features
 
 | Student | Administrator | Reliability |
