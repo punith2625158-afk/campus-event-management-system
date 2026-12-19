@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SeatLedger · Night Sessions</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1100px;padding:4vw;background:#10131c;color:#f5f5ff;font:16px system-ui}
+header,.line{display:flex;justify-content:space-between;align-items:center;gap:8px}
+header{border-bottom:1px solid #333848;padding-bottom:20px;font-size:20px}
+small,p{color:#acb3c7}small{font:12px monospace;letter-spacing:1px}
+h1{font-size:clamp(38px,6vw,72px);letter-spacing:-.06em;margin:32px 0 0}
+main{display:grid;grid-template-columns:1.65fr 1fr;gap:20px;margin:30px 0}
+section{background:#191e2b;padding:clamp(14px,3vw,30px);border:1px solid #303748;border-radius:20px}
+#map{display:grid;grid-template-columns:repeat(8,1fr);gap:clamp(4px,1vw,10px)}
+button{font:bold 14px system-ui;background:#bcfc85;color:#142016;padding:12px;border:0;border-radius:9px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+#map button{aspect-ratio:1;padding:0;font-size:clamp(11px,2vw,16px);border-radius:9px 9px 4px 4px}
+.open,.release{background:#343d53;color:white}.held{background:#ffbd65}.confirmed{background:#10131c;color:#aaa}
+#map button:enabled:hover{outline:2px solid white}
+#stage{border-top:3px solid #c4adff;background:linear-gradient(#b798ff24,transparent);text-align:center;letter-spacing:5px;padding:14px;margin:10px 8% 30px;border-radius:50%}
+#hold{width:100%}article{border-top:1px solid #3c4355;padding:16px 0;line-height:2}
+#log{font:14px/2 monospace}#msg{color:#ffbd65}h2{margin-top:0;font-size:20px}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+</style>
+<header><b>◩ SeatLedger</b><small id="live">CONNECTING</small></header>
+<h1>Night Sessions</h1><p>Campus auditorium &nbsp; / &nbsp; Acoustic set &nbsp; / &nbsp; ₹350 per seat</p>
+<main><section><div class="line"><h2>Choose seats</h2><small id="count"></small></div>
+<div id="stage">STAGE</div><div id="map"></div>
+<p>□ Available &nbsp; <span style="color:#bcfc85">■ Selected</span> &nbsp; <span style="color:#ffbd65">■ Held</span> &nbsp; ▪ Booked</p></section>
+<section><h2>Your tickets</h2><p id="selection"></p><button id="hold" disabled>Hold for 90 seconds</button>
+<p id="msg" role="status"></p><div id="tickets"></div><small>DEMO · NO PAYMENT TAKEN</small></section></main>
+<section><h2>Reservation history</h2><div id="log"></div></section>
+<script>
+const el=id=>document.getElementById(id), selected=new Set(), buttons={}
+const random=()=>crypto.randomUUID().replaceAll('-','')
+const token=sessionStorage.token ||= random()
+const headers={Authorization:'Bearer '+token}
+let state,busy=false,version=0
+function render(){
+  for(const [seat,status] of Object.entries(state.seats)){
+    if(status!=='open') selected.delete(seat)
+    if(!buttons[seat]){
+      const b=buttons[seat]=document.createElement('button')
+      b.textContent=seat
+      b.onclick=()=>{selected.has(seat)?selected.delete(seat):selected.add(seat);render()}
+      el('map').append(b)
+    }
+    const b=buttons[seat]
+    b.className=selected.has(seat)?'selected':status
+    b.disabled=busy||status!=='open'||(selected.size===6&&!selected.has(seat))
+    b.setAttribute('aria-pressed',selected.has(seat))
+    b.title=status
+  }
+  el('count').textContent=Object.values(state.seats).filter(x=>x==='open').length+' / 48 OPEN'
+  el('selection').textContent=selected.size?[...selected].join(', ')+' · ₹'+350*selected.size:'Select up to six seats.'
+  el('hold').disabled=busy||!selected.size
+  const tickets=el('tickets')
+  for(const node of [...tickets.children]) if(!state.mine.some(r=>r.id===node.id))node.remove()
+  for(const r of state.mine){
+    let card=el(r.id)
+    if(!card){
+      card=document.createElement('article')
+      card.id=r.id
+      card.innerHTML='<b></b><br><button>Confirm</button> <button class="release">Release</button>'
+      card.querySelector('button').onclick=()=>send('confirm',r.id)
+      card.lastChild.onclick=()=>send('release',r.id)
+      tickets.append(card)
+    }
+    card.firstChild.textContent=r.seats+' · '+(r.status==='held'?(r.deadline-state.now)+'s left':'Booked #'+r.id.slice(0,8))
+    card.querySelectorAll('button').forEach(b=>{b.hidden=r.status!=='held';b.disabled=busy})
+  }
+  el('log').replaceChildren(...state.events.map(e=>{
+    const line=document.createElement('div')
+    line.className='line'
+    line.innerHTML='<span>#'+e.seq+' '+e.seats+'</span><span>'+e.action+'</span>'
+    return line
+  }))
+  if(!state.events.length)el('log').textContent='No reservations yet.'
+}
+async function refresh(){
+  const id=++version
+  try{
+    const res=await fetch('/state',{headers})
+    if(!res.ok)throw Error()
+    const data=await res.json()
+    if(id!==version)return
+    state=data
+    el('live').textContent='● LIVE'
+    render()
+  }catch{el('live').textContent='OFFLINE · RETRYING'}
+}
+async function send(action,value){
+  if(busy)return
+  busy=true
+  render()
+  const key=random()
+  el('msg').textContent='Saving…'
+  for(let i=0;i<2;i++){
+    try{
+      const res=await fetch('/commands',{method:'POST',headers:{...headers,'Idempotency-Key':key,'Content-Type':'application/json'},body:JSON.stringify({action,value}),signal:AbortSignal.timeout(10000)})
+      if(res.status===503)throw Error()
+      const data=await res.json()
+      el('msg').textContent=data.error||'Reservation '+data.status
+      break
+    }catch{el('msg').textContent='Result unknown. Check your tickets.'}
+  }
+  busy=false
+  await refresh()
+}
+el('hold').onclick=()=>send('hold',[...selected])
+async function poll(){await refresh();setTimeout(poll,1000)}
+poll()
+</script></html>
