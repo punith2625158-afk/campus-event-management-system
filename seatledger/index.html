@@ -19,13 +19,33 @@ button:disabled{opacity:.5;cursor:default}
 #hold{width:100%}article{border-top:1px solid #3c4355;padding:16px 0;line-height:2}
 #log{font:14px/2 monospace}#msg{color:#ffbd65}h2{margin-top:0;font-size:20px}
 @media(max-width:760px){main{grid-template-columns:1fr}}
+
+#autoRow{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+select,#auto{background:#292f43;color:#eee;border:1px solid #555d74;border-radius:9px;padding:10px}
+#auto{flex:1}
+#clear{background:none;color:#c4adff;padding:6px}
+#map button.mine{box-shadow:inset 0 0 0 2px #bcfc85;opacity:1}
+#map .conflict{background:#aa384e;color:white}
+#msg{overflow-wrap:anywhere}
+#tickets button{margin:4px 0}
+#live{color:#bcfc85}
+#live.off{color:#ffbd65}
+button:focus-visible,select:focus-visible{outline:3px solid #ddd;outline-offset:2px}
+@media(max-width:400px){#map button{font-size:12px;min-height:30px}}
 </style>
 <header><b>◩ SeatLedger</b><small id="live">CONNECTING</small></header>
 <h1>Night Sessions</h1><p>Campus auditorium &nbsp; / &nbsp; Acoustic set &nbsp; / &nbsp; ₹350 per seat</p>
 <main><section><div class="line"><h2>Choose seats</h2><small id="count"></small></div>
 <div id="stage">STAGE</div><div id="map"></div>
 <p>□ Available &nbsp; <span style="color:#bcfc85">■ Selected</span> &nbsp; <span style="color:#ffbd65">■ Held</span> &nbsp; ▪ Booked</p></section>
-<section><h2>Your tickets</h2><p id="selection"></p><button id="hold" disabled>Hold for 90 seconds</button>
+<section><div class="line"><h2>Your tickets</h2><button id="clear">Clear</button></div><p id="selection"></p><button id="hold" disabled>Hold for 90 seconds</button>
+<div id="autoRow"><select id="size" aria-label="Group size">
+<option value="1">1 seat</option><option value="2" selected>2 seats</option>
+<option value="3">3 seats</option><option value="4">4 seats</option>
+<option value="5">5 seats</option><option value="6">6 seats</option></select>
+<button id="auto" disabled>Hold together</button></div>
+<p id="hint"></p>
+<button id="retry" hidden>Retry last request</button>
 <p id="msg" role="status"></p><div id="tickets"></div><small>DEMO · NO PAYMENT TAKEN</small></section></main>
 <section><h2>Reservation history</h2><div id="log"></div></section>
 <script>
@@ -33,10 +53,34 @@ const el=id=>document.getElementById(id), selected=new Set(), buttons={}
 const random=()=>crypto.randomUUID().replaceAll('-','')
 const token=sessionStorage.token ||= random()
 const headers={Authorization:'Bearer '+token}
-let state,busy=false,version=0
+let state,busy=false,version=0,online=false
+let pending=JSON.parse(sessionStorage.pending||'null')
+function hint(){
+  el('hint').textContent=selected.size?'Clear your selection to use automatic seating.':
+    'Automatic seating · ₹'+350*Number(el('size').value)+' · 90-second hold'
+}
+el('size').onchange=hint
+el('clear').onclick=()=>{selected.clear();render()}
+el('auto').onclick=()=>send('auto',Number(el('size').value))
+el('retry').onclick=()=>send(pending.action,pending.value)
+function availability(){
+  const locked=busy||!online||!!pending
+  const conflicts=[...selected].filter(s=>state.seats[s]!=='open')
+  el('auto').disabled=locked||!!selected.size
+  el('size').disabled=el('auto').disabled
+  el('clear').disabled=busy||!selected.size
+  el('hold').disabled=locked||!selected.size||!!conflicts.length
+  el('retry').hidden=!pending||busy
+  el('retry').disabled=!online
+  el('selection').textContent=conflicts.length?'Unavailable: '+conflicts.join(', ')+'. Remove highlighted seats or clear your selection.':
+    selected.size?[...selected].join(', ')+' · ₹'+350*selected.size:'Select up to six seats.'
+  hint()
+  return locked
+}
 function render(){
+  const locked=availability()
+  const mine=new Set(state.mine.flatMap(r=>r.seats.split(',')))
   for(const [seat,status] of Object.entries(state.seats)){
-    if(status!=='open') selected.delete(seat)
     if(!buttons[seat]){
       const b=buttons[seat]=document.createElement('button')
       b.textContent=seat
@@ -44,14 +88,14 @@ function render(){
       el('map').append(b)
     }
     const b=buttons[seat]
-    b.className=selected.has(seat)?'selected':status
-    b.disabled=busy||status!=='open'||(selected.size===6&&!selected.has(seat))
+    b.className=selected.has(seat)?(status==='open'?'selected':'conflict'):status
+    if(mine.has(seat))b.classList.add('mine')
+    b.setAttribute('aria-label',seat+' '+status+(mine.has(seat)?' by you':''))
+    b.disabled=locked||(!selected.has(seat)&&(status!=='open'||selected.size===6))
     b.setAttribute('aria-pressed',selected.has(seat))
     b.title=status
   }
   el('count').textContent=Object.values(state.seats).filter(x=>x==='open').length+' / 48 OPEN'
-  el('selection').textContent=selected.size?[...selected].join(', ')+' · ₹'+350*selected.size:'Select up to six seats.'
-  el('hold').disabled=busy||!selected.size
   const tickets=el('tickets')
   for(const node of [...tickets.children]) if(!state.mine.some(r=>r.id===node.id))node.remove()
   for(const r of state.mine){
@@ -64,8 +108,8 @@ function render(){
       card.lastChild.onclick=()=>send('release',r.id)
       tickets.append(card)
     }
-    card.firstChild.textContent=r.seats+' · '+(r.status==='held'?(r.deadline-state.now)+'s left':'Booked #'+r.id.slice(0,8))
-    card.querySelectorAll('button').forEach(b=>{b.hidden=r.status!=='held';b.disabled=busy})
+    card.firstChild.textContent=r.seats+' · ₹'+350*r.seats.split(',').length+' · '+(r.status==='held'?(r.deadline-state.now)+'s left':'Booked #'+r.id.slice(0,8))
+    card.querySelectorAll('button').forEach(b=>{b.hidden=r.status!=='held';b.disabled=locked})
   }
   el('log').replaceChildren(...state.events.map(e=>{
     const line=document.createElement('div')
@@ -78,32 +122,46 @@ function render(){
 async function refresh(){
   const id=++version
   try{
-    const res=await fetch('/state',{headers})
+    const res=await fetch('/state',{headers,signal:AbortSignal.timeout(5000)})
     if(!res.ok)throw Error()
     const data=await res.json()
     if(id!==version)return
     state=data
+    online=true
+    el('live').className=''
     el('live').textContent='● LIVE'
     render()
-  }catch{el('live').textContent='OFFLINE · RETRYING'}
+  }catch{
+    if(id!==version)return
+    online=false
+    el('live').className='off'
+    el('live').textContent='OFFLINE · RETRYING'
+    if(state)render()
+  }
 }
 async function send(action,value){
   if(busy)return
   busy=true
   render()
-  const key=random()
+  pending ||= {action,value,key:random()}
+  sessionStorage.pending=JSON.stringify(pending)
+  const key=pending.key
   el('msg').textContent='Saving…'
   for(let i=0;i<2;i++){
     try{
       const res=await fetch('/commands',{method:'POST',headers:{...headers,'Idempotency-Key':key,'Content-Type':'application/json'},body:JSON.stringify({action,value}),signal:AbortSignal.timeout(10000)})
       if(res.status===503)throw Error()
       const data=await res.json()
-      el('msg').textContent=data.error||'Reservation '+data.status
+      if(res.ok&&action==='hold')selected.clear()
+      pending=null
+      sessionStorage.removeItem('pending')
+      el('msg').textContent=data.error||(data.replay?'Recovered prior result. Check current tickets.':'Reservation '+data.status)
       break
     }catch{el('msg').textContent='Result unknown. Check your tickets.'}
   }
-  busy=false
   await refresh()
+  busy=false
+  render()
 }
 el('hold').onclick=()=>send('hold',[...selected])
 async function poll(){await refresh();setTimeout(poll,1000)}

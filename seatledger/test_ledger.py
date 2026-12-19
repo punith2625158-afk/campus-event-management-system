@@ -85,3 +85,62 @@ class LedgerTest(unittest.TestCase):
         for seats in [[], ['A1']*2, ['Z1'], 'A1', list(ledger.SEATS[:7])]:
             with self.assertRaises(ValueError):
                 self.cmd(seats)
+
+    def test_adjacent_race(self):
+        gate = Barrier(24)
+
+        def pair(i):
+            gate.wait(timeout=15)
+            self.cmd(2, 'auto', owner=str(i))
+            ticket = ledger.snapshot(self.db, str(i), lambda: self.now)['mine'][0]
+            return ticket['seats'].split(',')
+
+        with ThreadPoolExecutor(24) as pool:
+            pairs = list(pool.map(pair, range(24)))
+        self.assertEqual({s for pair in pairs for s in pair}, set(ledger.SEATS))
+        for left, right in pairs:
+            self.assertEqual(left[0], right[0])
+            self.assertEqual(int(left[1])+1, int(right[1]))
+
+    def test_auto_replay(self):
+        first = self.cmd(2, 'auto')
+        self.assertEqual(self.state()['mine'][0]['seats'], 'A3,A4')
+        self.assertEqual(first['id'], self.cmd(2, 'auto')['id'])
+        self.assertEqual(len(self.state()['events']), 1)
+
+    def test_fragmentation(self):
+        occupied = {s for s in ledger.SEATS if int(s[1]) % 2}
+        with self.assertRaises(ledger.Conflict):
+            ledger.best_block(occupied, 2)
+        self.assertEqual(ledger.best_block(set(), 6), list(ledger.SEATS[:6]))
+
+    def test_active_limit_and_expiry(self):
+        self.cmd(5, 'auto')
+        with self.assertRaises(ledger.Conflict):
+            self.cmd(2, 'auto', key='second')
+        self.now += ledger.TTL
+        self.cmd(2, 'auto', key='second')
+        self.assertEqual(len(self.state()['mine']), 1)
+
+    def test_group_input(self):
+        for value in [True, False, 0, 7, '2', 1.0, None]:
+            with self.assertRaises(ValueError):
+                self.cmd(value, 'auto')
+
+    def test_confirm_vs_release(self):
+        bid = self.cmd(['C3'])['id']
+        gate = Barrier(2)
+
+        def attempt(action):
+            gate.wait(timeout=5)
+            try:
+                return self.cmd(bid, action, key=action)['status']
+            except ledger.Conflict:
+                return None
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(attempt, ['confirm', 'release']))
+        self.assertEqual(results.count(None), 1)
+        expected = 'confirmed' if 'confirmed' in results else 'open'
+        self.assertEqual(self.state()['seats']['C3'], expected)
+        self.assertEqual(len(self.state()['events']), 2)

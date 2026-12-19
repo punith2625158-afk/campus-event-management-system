@@ -1,0 +1,22 @@
+name: SeatLedger checks
+on:
+  push:
+    branches: [seatledger]
+permissions:
+  contents: read
+jobs:
+  checkout-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: seatledger
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest -v
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python smoke.py

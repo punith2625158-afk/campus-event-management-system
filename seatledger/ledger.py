@@ -3,6 +3,7 @@ import sqlite3
 import time
 import uuid
 from contextlib import closing
+from itertools import takewhile
 
 SEATS = tuple(f"{row}{i}" for row in "ABCDEF" for i in range(1, 9))
 TTL = 90
@@ -40,15 +41,39 @@ def transition(db, booking, status, now):
                (booking, status, now))
 
 
+def best_block(occupied, count):
+    """Preserve room for same-size parties, then avoid singles and rank by view."""
+    choices = []
+    for row in "ABCDEF":
+        seats = [s for s in SEATS if s.startswith(row)]
+        free = [s not in occupied for s in seats]
+        for start in range(len(seats) - count + 1):
+            end = start + count
+            if not all(free[start:end]):
+                continue
+            left = sum(takewhile(bool, reversed(free[:start])))
+            right = sum(takewhile(bool, free[end:]))
+            lost = (left + right) // count - left // count - right // count
+            singles = int(left == 1) + int(right == 1)
+            rank = (lost, singles, row, abs(start + end - len(seats)), start)
+            choices.append((rank, seats[start:end]))
+    if not choices:
+        raise Conflict("No adjacent block available. Try fewer seats or choose manually.")
+    return min(choices)[1]
+
+
 def execute(path, owner, key, action, value, clock=time.time):
     if action == 'hold':
         if (not isinstance(value, list) or not 1 <= len(value) <= 6
                 or any(s not in SEATS for s in value) or len(set(value)) != len(value)):
             raise ValueError("Choose 1–6 distinct seats")
         value = ','.join(sorted(value))
+    elif action == 'auto':
+        if type(value) is not int or not 1 <= value <= 6:
+            raise ValueError("Group size must be 1–6")
     elif action not in ('confirm', 'release') or not isinstance(value, str) or len(value) != 32:
         raise ValueError("Invalid command")
-    payload = action + ':' + value
+    payload = action + ':' + str(value)
     with closing(sqlite3.connect(path, timeout=8)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE")
@@ -65,7 +90,15 @@ def execute(path, owner, key, action, value, clock=time.time):
         for (booking,) in due:
             transition(db, booking, 'expired', now)
 
-        if action == 'hold':
+        if action in ('hold', 'auto'):
+            if action == 'auto':
+                taken = {r[0] for r in db.execute("SELECT seat FROM inventory")}
+                value = ','.join(best_block(taken, value))
+            held = db.execute('''SELECT count(*) FROM inventory i
+                JOIN reservations r ON i.booking=r.id
+                WHERE r.owner=? AND r.status='held' ''', (owner,)).fetchone()[0]
+            if held + len(value.split(',')) > 6:
+                raise Conflict("Limit of six active seats. Confirm or release a hold first.")
             booking = uuid.uuid4().hex
             status = 'held'
             db.execute("INSERT INTO reservations VALUES(?,?,?,?,?)",

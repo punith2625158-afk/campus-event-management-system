@@ -60,3 +60,11 @@ The contention test synchronizes 64 threads with separate database connections o
 This local demo serializes writes on one machine. WAL allows concurrent readers. The race test measures correctness, not throughput. A larger deployment could partition inventory by event and lock requested rows in sorted order in PostgreSQL. Keep a unique event/seat constraint as a final safeguard.
 
 Session secrets live in sessionStorage. Closing the tab can lose access to confirmed tickets. The demo has no account recovery, payments, abuse controls or receipt retention policy. Use a production HTTP server, authenticated accounts, TLS and rate limits before exposing it publicly. For a fresh demo set LEDGER_DB to a new database path before starting.
+
+## Group seating and recovery
+
+Choose **Hold together** for an automatic 1–6 seat reservation, or send `{"action":"auto","value":2}` to /commands. The allocator runs inside the same write transaction as the hold. It evaluates contiguous blocks within each row and ranks them by lost capacity for future groups of that size, isolated single seats, row, distance to center and seat number. This is a local heuristic. It cannot predict the mix of future requests.
+
+For example, on an empty eight-seat row, A4–A5 would leave two blocks of three. A3–A4 leaves two and four, making room for one more pair. A synchronized test books 24 pairs across the six rows and checks all 48 seat identities.
+
+Each session can hold six seats at once. If another buyer takes a manually selected seat, the page keeps the conflict visible and blocks submission until resolved. On an ambiguous network failure the page keeps the command and key in session storage for an explicit retry after reload. A retry can still execute the original action if the server never received it.
